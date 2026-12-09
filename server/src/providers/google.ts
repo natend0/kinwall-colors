@@ -10,7 +10,7 @@ import type {
   RemoteCalendar,
 } from './types.ts';
 
-const SCOPES = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly openid email';
+const SCOPES = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.calendars.readonly openid email';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
@@ -151,9 +151,28 @@ function reminderMinutes(item: any, calendarDefaults: number[] | null): number[]
  // these IDs are shared across calendars. No extra OAuth scope or request is needed.
 const EVENT_COLORS = ['#a4bdfc', '#7ae7bf', '#dbadff', '#ff887c', '#fbd75b', '#ffb878', '#46d6db', '#e1e1e1', '#5484ed', '#51b749', '#dc2127'];
 
-function toNormalized(item: any, calendarDefaults: number[] | null = null): NormalizedEvent {
-  const providerColor = typeof item.colorId === 'string' && /^(?:[1-9]|10|11)$/.test(item.colorId)
+type Palette = Map<string, string>;
+function validColor(value: unknown): value is string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+async function labelPalette(ctx: ProviderCtx, calId: string): Promise<Palette | null> {
+  try {
+    const cal = await api(ctx, `/calendars/${calId}`);
+    const palette: Palette = new Map();
+    for (const label of cal.labelProperties?.eventLabels ?? []) {
+      if (typeof label.id === 'string' && validColor(label.backgroundColor)) palette.set(label.id, label.backgroundColor);
+    }
+    return palette;
+  } catch (err) {
+    if (err instanceof SignInRevoked) throw err;
+    return null; // older grants can continue using legacy colors
+  }
+}
+
+function toNormalized(item: any, calendarDefaults: number[] | null = null, palette: Palette | null = null, defaultColor?: string): NormalizedEvent {
+  const legacyColor = typeof item.colorId === 'string' && /^(?:[1-9]|10|11)$/.test(item.colorId)
     ? EVENT_COLORS[Number(item.colorId) - 1] : undefined;
+  const providerColor = palette?.get(item.eventLabelId) ?? legacyColor ?? defaultColor;
   const allDay = !!item.start?.date;
   return {
     externalId: item.id,
@@ -211,14 +230,17 @@ export const provider: Provider = {
     // Cheap single lookup, reused for every item in this call - only needed for items with
     // reminders.useDefault: true.
     let calendarDefaults: number[] | null = null;
+    let defaultColor: string | undefined;
     try {
       const calInfo = await api(ctx, `/users/me/calendarList/${calId}`);
+      if (validColor(calInfo.backgroundColor)) defaultColor = calInfo.backgroundColor;
       calendarDefaults = ((calInfo.defaultReminders ?? []) as { method: string; minutes: number }[])
         .filter((r) => r.method === 'popup')
         .map((r) => r.minutes);
     } catch {
       // best-effort - events with useDefault just get no reminders instead
     }
+    const palette = await labelPalette(ctx, calId);
     const events: NormalizedEvent[] = [];
     let pageToken: string | undefined;
     do {
@@ -228,11 +250,12 @@ export const provider: Provider = {
         timeMax: to.toISOString(),
         maxResults: '2500',
       });
+      if (palette !== null) params.set('eventLabelVersion', '1');
       if (pageToken) params.set('pageToken', pageToken);
       const data = await api(ctx, `/calendars/${calId}/events?${params}`);
       for (const item of data.items ?? []) {
         if (item.status === 'cancelled') continue; // Google's API spelling
-        events.push(toNormalized(item, calendarDefaults));
+        events.push(toNormalized(item, calendarDefaults, palette, defaultColor));
       }
       pageToken = data.nextPageToken;
     } while (pageToken);
@@ -241,20 +264,22 @@ export const provider: Provider = {
 
   async createEvent(ctx: ProviderCtx, ev: EventInput): Promise<NormalizedEvent> {
     const calId = encodeURIComponent(ctx.calendar.remoteId ?? '');
-    const item = await api(ctx, `/calendars/${calId}/events`, {
+    const palette = await labelPalette(ctx, calId);
+    const item = await api(ctx, `/calendars/${calId}/events${palette !== null ? '?eventLabelVersion=1' : ''}`, {
       method: 'POST',
       body: JSON.stringify(fromInput(ev)),
     });
-    return toNormalized(item);
+    return toNormalized(item, null, palette);
   },
 
   async updateEvent(ctx: ProviderCtx, externalId: string, ev: Partial<EventInput>): Promise<NormalizedEvent> {
     const calId = encodeURIComponent(ctx.calendar.remoteId ?? '');
-    const item = await api(ctx, `/calendars/${calId}/events/${encodeURIComponent(externalId)}`, {
+    const palette = await labelPalette(ctx, calId);
+    const item = await api(ctx, `/calendars/${calId}/events/${encodeURIComponent(externalId)}${palette !== null ? '?eventLabelVersion=1' : ''}`, {
       method: 'PATCH',
       body: JSON.stringify(fromInput(ev)),
     });
-    return toNormalized(item);
+    return toNormalized(item, null, palette);
   },
 
   async deleteEvent(ctx: ProviderCtx, externalId: string): Promise<void> {
