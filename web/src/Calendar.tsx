@@ -723,9 +723,9 @@ function EventTitle({ title, avatars, emoji, pill, hidden, free, meal, maxFaces 
 
 /** A hidden event, shown with Show hidden: faded (.ev-hidden) and marked, never by color alone. */
 const HiddenMark = () => <span className="ev-hidden-mark"><EyeOffIcon width={12} height={12} />{t('Hidden ·')}</span>
-/** Show as free: outlined and striped instead of filled (.ev-free), and says "Free" (never color alone). */
+/** Show as free: keep the text marker; Google-colored events retain their solid fill. */
 const FreeMark = () => <span className="ev-free-mark">{t('Free ·')}</span>
-const evClass = (ev: EventInstance) => (ev.hidden ? ' ev-hidden' : '') + (ev.busy === false ? ' ev-free' : '')
+const evClass = (ev: EventInstance) => (ev.hidden ? ' ev-hidden' : '') + (ev.busy === false && !ev.providerColor ? ' ev-free' : '')
 
 function AllDayEventBar({ bar, dayKeys, tz, members, categories, onTap }: { bar: AllDayBar; dayKeys: string[]; tz: string; members: ChipMember[]; categories: ChipCategory[]; onTap: () => void }) {
   const { ev, from, to, lane, continuesBefore, continuesAfter } = bar
