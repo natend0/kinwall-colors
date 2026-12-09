@@ -119,3 +119,7 @@ If you only need to *see* a Google calendar, use its **secret address in iCal fo
 ## Free or busy
 
 An event's **Show as** in Google comes along: **Free** (`transparency: transparent`) shows as [free](../using/events.md#free-or-busy) in Kinwall, and **Busy** (or nothing set) as busy. Google marks new all-day events free on its own, so they come in free too. Changing **Show as** in Kinwall writes it back.
+
+## Preserve individual event colors
+
+If your family uses one shared Google calendar with differently colored events, open **Settings → Calendars**, edit that Google calendar and turn on **Preserve Google Calendar event colors**. Save and choose **Sync now** to refresh existing events. Explicit Google event colors take precedence over Kinwall member and category colors in the calendar; names, avatars and category labels stay visible. Events without an explicit Google color use the normal Kinwall colors. Turning this option off restores Kinwall coloring. Editing an event's other details does not change its Google color. Set or change the color in Google Calendar.

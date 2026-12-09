@@ -568,3 +568,30 @@ test('sync: failed syncs in a row are counted, and a good one resets the count',
     globalThis.fetch = realFetch;
   }
 });
+
+test('Google event colors are opt-in and color-only sync changes and removal are reflected in the API', async () => {
+  const env = makeEnv();
+  const request = makeApp(env);
+  const cal = { id: 'colors', kind: 'google' } as any;
+  await env.DB.prepare("INSERT INTO calendars (id, kind, name, color, config, writable, enabled) VALUES ('colors', 'google', 'Family', '#123456', '{}', 1, 1)").run();
+  const from = new Date(Date.now() - 86400e3), to = new Date(Date.now() + 3 * 86400e3);
+  const event = { externalId: 'one', title: 'School', start: new Date(Date.now() + 3600e3).toISOString(), end: new Date(Date.now() + 7200e3).toISOString(), allDay: false };
+  const sync = (providerColor?: string) => replaceSlice(env, { listEvents: async () => [{ ...event, providerColor }] } as any, cal, {} as any, from, to);
+  const get = async () => ((await (await request('/api/events?from=' + from.toISOString() + '&to=' + to.toISOString() + '&calendarId=colors')).json()) as any[])[0];
+  const toggle = (value: boolean) => request('/api/calendars/colors', { method: 'PATCH', body: JSON.stringify({ preserveGoogleEventColors: value }) });
+  await sync('#5484ed');
+  assert.equal((await get()).color, '#123456');
+  assert.equal((await toggle(true)).status, 200);
+  const first = await get();
+  assert.equal(first.providerColor, '#5484ed');
+  assert.equal(first.color, '#5484ed');
+  await sync('#dc2127');
+  assert.equal((await get()).id, first.id);
+  assert.equal((await get()).providerColor, '#dc2127');
+  await sync();
+  assert.equal((await get()).color, '#123456');
+  assert.equal((await get()).providerColor, undefined);
+  await sync('#5484ed');
+  assert.equal((await toggle(false)).status, 200);
+  assert.equal((await get()).color, '#123456');
+});

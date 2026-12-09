@@ -30,6 +30,7 @@ type CalendarRow = {
   writable: number;
   enabled: number;
   display_edit: number;
+  preserve_google_event_colors?: number;
   last_synced_at: string | null;
   last_error: string | null;
   sync_failures?: number;
@@ -54,6 +55,7 @@ function toApi(row: CalendarRow, canEditEvents = true, isDefault = false) {
     writable: !!row.writable,
     enabled: !!row.enabled,
     displayEdit: !!row.display_edit,
+    preserveGoogleEventColors: row.kind === 'google' && !!row.preserve_google_event_colors,
     canEditEvents,
     default: isDefault,
     lastSyncedAt: row.last_synced_at,
@@ -212,6 +214,7 @@ const CalendarPatchSchema = z
     memberIds: z.array(z.string()).optional(),
     categoryId: z.string().nullable().optional(),
     enabled: z.boolean().optional(),
+    preserveGoogleEventColors: z.boolean().optional(),
     displayEdit: z.boolean().optional(), // wall screens and kids' devices may change its events
     url: z.string().url().optional(), // ICS only: set/replace the feed URL (reconnects an imported ICS calendar)
     filter: CalendarFilterSchema.nullable().optional().openapi({ description: 'Which events the family sees (read time: no resync needed); null clears it' }),
@@ -267,10 +270,11 @@ calendarsRoutes.openapi(
       category_id: body.categoryId !== undefined ? body.categoryId : existing.category_id,
       enabled: body.enabled !== undefined ? (body.enabled ? 1 : 0) : existing.enabled,
       display_edit: body.displayEdit !== undefined ? (body.displayEdit ? 1 : 0) : existing.display_edit,
+      preserve_google_event_colors: existing.kind === 'google' ? (body.preserveGoogleEventColors === undefined ? existing.preserve_google_event_colors ?? 0 : Number(body.preserveGoogleEventColors)) : 0,
       filter: body.filter !== undefined ? storedFilter(body.filter) : existing.filter,
     };
-    await c.env.DB.prepare('UPDATE calendars SET name = ?, color = ?, member_ids = ?, category_id = ?, enabled = ?, display_edit = ?, filter = ? WHERE id = ?')
-      .bind(updated.name, updated.color, updated.member_ids, updated.category_id, updated.enabled, updated.display_edit, updated.filter ?? null, id)
+    await c.env.DB.prepare('UPDATE calendars SET name = ?, color = ?, member_ids = ?, category_id = ?, enabled = ?, display_edit = ?, filter = ?, preserve_google_event_colors = ? WHERE id = ?')
+      .bind(updated.name, updated.color, updated.member_ids, updated.category_id, updated.enabled, updated.display_edit, updated.filter ?? null, updated.preserve_google_event_colors ?? 0, id)
       .run();
     emit(c, 'calendar.changed', { id });
     if (body.url !== undefined) syncInBackground(c, id);

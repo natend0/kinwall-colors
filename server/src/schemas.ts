@@ -526,6 +526,7 @@ export const CalendarSchema = z
     categoryId: z.string().nullable(), // default category for events with no override/keyword match
     writable: z.boolean(),
     enabled: z.boolean(),
+    preserveGoogleEventColors: z.boolean().optional(), // use explicit Google event colors when enabled
     displayEdit: z.boolean(), // wall screens and kids' devices may change its events (admins always can)
     canEditEvents: z.boolean(), // whether the key asking may change its events (see auth.ts canChangeEvents)
     default: z.boolean().openapi({ description: "New events go here when no calendar is named: the family's pick (settings.defaultCalendarId), or Kinwall's while that's unset or can't take events. At most one is true." }),
@@ -565,6 +566,7 @@ export const EventInstanceSchema = z
     description: z.string().nullable().openapi({ description: "The event's notes, plain text with line breaks. Synced two-way with Google (description), Outlook (body) and CalDAV (DESCRIPTION); HTML from a provider arrives as text" }),
     memberIds: z.array(z.string()),
     color: z.string(),
+    providerColor: z.string().optional().openapi({ description: 'Explicit Google event color when its calendar opts in; overrides display colors only.' }),
     rrule: z.string().nullable(),
     occurrenceStart: z.string().nullable(),
     readOnly: z.boolean(),

@@ -477,3 +477,24 @@ test('notes: ICS DESCRIPTION is unescaped, HTML in it stripped; CalDAV writes DE
   const back = await expandICS(buildVevent('u1', ev), new Date('2029-12-01'), new Date('2030-02-01'));
   assert.equal(back[0].description, ev.description);
 });
+
+test('google: imports explicit event colors, ignores unrecognized IDs, and leaves color unchanged on ordinary edits', async () => {
+  const bodies: any[] = [];
+  const at = { start: { dateTime: '2026-01-05T13:00:00Z' }, end: { dateTime: '2026-01-05T14:00:00Z' } };
+  const { restore } = stubFetch({
+    '/events?': () => Response.json({ items: [
+      { id: 'a', summary: 'Blue', colorId: '9', ...at },
+      { id: 'b', summary: 'Red', colorId: '11', ...at },
+      { id: 'c', summary: 'Default', ...at },
+      { id: 'd', summary: 'Unknown', colorId: '99', ...at },
+    ] }),
+    '/events/': (init?: RequestInit) => { bodies.push(JSON.parse(String(init?.body))); return Response.json({ id: 'a', summary: 'Edited', colorId: '9', ...at }); },
+  });
+  try {
+    const ctx = { env: {}, account: { id: 'a1', config: { access_token: 'tok', refresh_token: 'r', expires_at: Date.now() + 3600e3 } }, calendar: { id: 'c1', remoteId: 'cal1', config: {} }, saveAccountConfig: async () => {} } as unknown as ProviderCtx;
+    const events = await googleProvider.listEvents(ctx, FROM, TO);
+    assert.deepEqual(events.map(e => e.providerColor), ['#5484ed', '#dc2127', undefined, undefined]);
+    assert.equal((await googleProvider.updateEvent!(ctx, 'a', { title: 'Edited' })).providerColor, '#5484ed');
+    assert.equal('colorId' in bodies[0], false);
+  } finally { restore(); }
+});

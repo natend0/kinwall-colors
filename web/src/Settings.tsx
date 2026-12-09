@@ -2668,6 +2668,7 @@ function EditCalendarSheet({ calendar, onClose, onSaved, onSync, onRemove, toast
   const [categoryId, setCategoryId] = useState(calendar.categoryId)
   const [enabled, setEnabled] = useState(calendar.enabled)
   const [displayEdit, setDisplayEdit] = useState(calendar.displayEdit !== false)
+  const [preserveGoogleEventColors, setPreserveGoogleEventColors] = useState(!!calendar.preserveGoogleEventColors)
   const [filter, setFilter] = useState(calendar.filter)
   const [filterOpen, setFilterOpen] = useState(false)
   const [hidden, setHidden] = useState<HiddenEvent[] | null>(null)
@@ -2677,7 +2678,7 @@ function EditCalendarSheet({ calendar, onClose, onSaved, onSync, onRemove, toast
   const save = async () => {
     if (!name.trim()) return
     try {
-      await api.updateCalendar(calendar.id, { name: name.trim(), color, memberIds, categoryId, enabled, displayEdit })
+      await api.updateCalendar(calendar.id, { name: name.trim(), color, memberIds, categoryId, enabled, displayEdit, ...(calendar.kind === 'google' ? { preserveGoogleEventColors } : {}) })
       onSaved()
     } catch (e) { toast(e instanceof ApiError ? e.message : t('Could not save calendar'), true) }
   }
@@ -2692,6 +2693,7 @@ function EditCalendarSheet({ calendar, onClose, onSaved, onSync, onRemove, toast
           <CustomColorSwatch value={color} presets={MEMBER_PALETTE} onChange={hex => setColor(hex)} label={t('Custom calendar color')} />
         </div>
       </div>
+      {calendar.kind === 'google' && <Switch checked={preserveGoogleEventColors} onChange={() => setPreserveGoogleEventColors(v => !v)} label="Preserve Google Calendar event colors" id="calendar-google-colors-label" hint="Use individual colors from Google instead of family or category colors. Events without a Google color use the usual Kinwall colors." />}
       <MemberPicker members={members} selected={memberIds} onChange={setMemberIds} />
       <div className="field">
         <label>{t('Default category')}</label>

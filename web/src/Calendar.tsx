@@ -659,14 +659,19 @@ function eventLabel(ev: EventInstance, tz: string, members: ChipMember[], catego
  * stripes cycling through each assigned member's color (in family sort order, so a shared pair
  * always stripes the same way) for 2+. Single helper used by every view - routes the category
  * override through the same place every view already gets its background/avatars/ink from.
+ * An opted-in Google event color takes priority, with category labels and avatars still shown.
  * `ink` is the best-contrast text color for that background (any member/category/custom color
  * can be very light or very dark) - for stripes it's picked across all assigned colors, with the
  * title's translucent pill (see EventTitle) as an extra safety net. */
 function eventVisual(ev: EventInstance, members: ChipMember[], categories: ChipCategory[], stripeWidth: number): { background: string; avatars: ChipMember[]; ink: string; emoji: string | null; pill: boolean; solid: string } {
   const assigned = eventPeople(ev, members)
   const category = ev.categoryId ? categories.find(c => c.id === ev.categoryId) : undefined
+  if (ev.providerColor) {
+    const color = ev.providerColor
+    return { background: color, avatars: assigned, ink: inkFor(color), emoji: category ? category.emoji || category.name : null, pill: !!category, solid: color }
+  }
   if (category) {
-    // Category color always wins, but member avatars stay visible - without stripes, a solid
+    // Category color wins unless the calendar opts into provider colors, but member avatars stay visible - without stripes, a solid
     // category color alone wouldn't say who's assigned.
     // Its emoji, or its name when it has none: the category must not be told by its color alone.
     return { background: category.color, avatars: assigned, ink: inkFor(category.color), emoji: category.emoji || category.name, pill: true, solid: category.color }

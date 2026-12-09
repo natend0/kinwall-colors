@@ -41,6 +41,7 @@ type EventRow = {
   travel_minutes: number | null;
   remind_before_leave: number;
   busy: number; // 1 busy (default), 0 free - migration 0073
+  provider_color?: string | null;
 };
 
 type CalendarRow = {
@@ -56,6 +57,7 @@ type CalendarRow = {
   writable: number;
   enabled: number;
   display_edit: number;
+  preserve_google_event_colors?: number;
   filter?: string | null;
 };
 
@@ -374,7 +376,8 @@ function instanceFrom(
       memberScope = 'none';
     }
   }
-  const color = (memberIds[0] && memberColors.get(memberIds[0])) || cal.color || '#888';
+  const providerColor = cal.kind === 'google' && cal.preserve_google_event_colors && row.provider_color && /^#[0-9a-f]{6}$/i.test(row.provider_color) ? row.provider_color : null;
+  const color = providerColor || (memberIds[0] && memberColors.get(memberIds[0])) || cal.color || '#888';
 
   // Own reminders if set, else the household default - "from provider or default" per SPEC.
   let ownReminders: number[] | null = null;
@@ -410,6 +413,7 @@ function instanceFrom(
     description: row.description,
     memberIds,
     color,
+    ...(providerColor ? { providerColor } : {}),
     rrule: row.rrule,
     occurrenceStart,
     readOnly: !cal.writable,
@@ -713,6 +717,7 @@ export async function createEvent(c: Ctx, body: z.infer<typeof EventInputSchema>
   let description = body.description || null;
   let seriesId: string | null = null;
   let busy = body.busy ?? true;
+  let providerColor: string | null = null;
 
   if (cal.kind !== 'local') {
     const provider = getProvider(cal.kind as 'ics' | 'google' | 'microsoft' | 'caldav');
@@ -737,6 +742,7 @@ export async function createEvent(c: Ctx, body: z.infer<typeof EventInputSchema>
       description = created.description || null;
       seriesId = created.seriesId ?? null;
       if (created.busy !== undefined) busy = created.busy;
+      providerColor = created.providerColor ?? null;
     } catch (err) {
       return providerFail(c, err);
     }
@@ -764,14 +770,15 @@ export async function createEvent(c: Ctx, body: z.infer<typeof EventInputSchema>
     travel_minutes: body.travelMinutes ?? null,
     remind_before_leave: body.remindBeforeLeave ? 1 : 0,
     busy: busy ? 1 : 0,
+    provider_color: providerColor,
   };
   // Synced rows are wiped on resync, so their travel time goes to the override table (the row's
   // own columns stay empty, like sync writes them).
   const local = cal.kind === 'local';
   await c.env.DB.prepare(
-    'INSERT INTO events (id, calendar_id, external_id, title, start, end, all_day, location, description, rrule, member_ids, updated_at, series_id, category_id, reminders, travel_minutes, remind_before_leave, busy) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO events (id, calendar_id, external_id, title, start, end, all_day, location, description, rrule, member_ids, updated_at, series_id, category_id, reminders, travel_minutes, remind_before_leave, busy, provider_color) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
   )
-    .bind(row.id, row.calendar_id, row.external_id, row.title, row.start, row.end, row.all_day, row.location, row.description, row.rrule, row.member_ids, row.updated_at, row.series_id, row.category_id, row.reminders, local ? row.travel_minutes : null, local ? row.remind_before_leave : 0, row.busy)
+    .bind(row.id, row.calendar_id, row.external_id, row.title, row.start, row.end, row.all_day, row.location, row.description, row.rrule, row.member_ids, row.updated_at, row.series_id, row.category_id, row.reminders, local ? row.travel_minutes : null, local ? row.remind_before_leave : 0, row.busy, row.provider_color ?? null)
     .run();
   if (!local && externalId && (row.travel_minutes !== null || row.remind_before_leave)) await setTravelOverride(c.env.DB, cal.id, externalId, row.travel_minutes, !!row.remind_before_leave);
   // Like travel time, people on a synced event live in the override table - a full sync rewrites the row.
@@ -792,6 +799,7 @@ type EventCalRow = EventRow & {
   cal_writable: number;
   cal_enabled: number;
   cal_display_edit: number;
+  cal_preserve_google_event_colors: number;
   cal_filter: string | null;
 };
 
@@ -800,7 +808,7 @@ async function loadEventAndCalendar(db: KinwallDb, id: string): Promise<{ row: E
   const joined = await db
     .prepare(
       `SELECT e.*, c.kind AS cal_kind, c.account_id AS cal_account_id, c.remote_id AS cal_remote_id, c.name AS cal_name,
-              c.color AS cal_color, c.member_ids AS cal_member_ids, c.category_id AS cal_category_id, c.config AS cal_config, c.writable AS cal_writable, c.enabled AS cal_enabled, c.display_edit AS cal_display_edit, c.filter AS cal_filter
+              c.color AS cal_color, c.member_ids AS cal_member_ids, c.category_id AS cal_category_id, c.config AS cal_config, c.writable AS cal_writable, c.enabled AS cal_enabled, c.display_edit AS cal_display_edit, c.preserve_google_event_colors AS cal_preserve_google_event_colors, c.filter AS cal_filter
        FROM events e JOIN calendars c ON c.id = e.calendar_id WHERE e.id = ?`,
     )
     .bind(id)
@@ -819,6 +827,7 @@ async function loadEventAndCalendar(db: KinwallDb, id: string): Promise<{ row: E
     writable: joined.cal_writable,
     enabled: joined.cal_enabled,
     display_edit: joined.cal_display_edit,
+    preserve_google_event_colors: joined.cal_preserve_google_event_colors,
     filter: joined.cal_filter,
   };
   return { row: joined, cal };
@@ -953,6 +962,7 @@ export async function updateEvent(c: Ctx, id: string, body: z.infer<typeof Event
   let description = body.description !== undefined ? body.description || null : row.description;
 
   let remoteReminders: string | null | undefined;
+  let providerColor = row.provider_color ?? null;
   let busy = body.busy !== undefined ? (body.busy ? 1 : 0) : row.busy;
   if (cal.kind !== 'local' && otherFieldsPresent) {
     const provider = getProvider(cal.kind as 'ics' | 'google' | 'microsoft' | 'caldav');
@@ -972,6 +982,7 @@ export async function updateEvent(c: Ctx, id: string, body: z.infer<typeof Event
         ...(body.reminders !== undefined ? { reminders: body.reminders } : {}),
         ...(body.busy !== undefined ? { busy: body.busy } : {}),
       });
+      if (cal.kind === 'google') providerColor = updated.providerColor ?? null;
       if (updated.busy !== undefined && body.busy !== undefined) busy = updated.busy ? 1 : 0;
       if (body.reminders !== undefined) remoteReminders = Array.isArray(updated.reminders) ? JSON.stringify(updated.reminders) : null;
       title = updated.title;
@@ -1034,6 +1045,7 @@ export async function updateEvent(c: Ctx, id: string, body: z.infer<typeof Event
     category_id: cal.kind === 'local' && body.categoryId !== undefined ? body.categoryId : row.category_id,
     reminders: remoteReminders !== undefined ? remoteReminders : cal.kind === 'local' && body.reminders !== undefined ? (Array.isArray(body.reminders) ? JSON.stringify(body.reminders) : null) : row.reminders,
     busy,
+    provider_color: providerColor,
     updated_at: new Date().toISOString(),
   };
   let lookups: Awaited<ReturnType<typeof colorsAndCategories>> | undefined;
@@ -1041,7 +1053,7 @@ export async function updateEvent(c: Ctx, id: string, body: z.infer<typeof Event
     // The response's member-colors/categories lookups ride along in the same batch - one round trip.
     const updateStmt = c.env.DB
       .prepare(
-        'UPDATE events SET title = ?, start = ?, end = ?, all_day = ?, location = ?, description = ?, rrule = ?, member_ids = ?, category_id = ?, reminders = ?, travel_minutes = ?, remind_before_leave = ?, busy = ?, updated_at = ? WHERE id = ?',
+        'UPDATE events SET title = ?, start = ?, end = ?, all_day = ?, location = ?, description = ?, rrule = ?, member_ids = ?, category_id = ?, reminders = ?, travel_minutes = ?, remind_before_leave = ?, busy = ?, provider_color = ?, updated_at = ? WHERE id = ?',
       )
       .bind(
         updatedRow.title,
@@ -1057,6 +1069,7 @@ export async function updateEvent(c: Ctx, id: string, body: z.infer<typeof Event
         updatedRow.travel_minutes,
         updatedRow.remind_before_leave,
         updatedRow.busy,
+        updatedRow.provider_color ?? null,
         updatedRow.updated_at,
         id,
       );

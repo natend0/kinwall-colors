@@ -147,7 +147,13 @@ function reminderMinutes(item: any, calendarDefaults: number[] | null): number[]
   return overrides.filter((o) => o.method === 'popup').map((o) => o.minutes);
 }
 
+// Calendar v3 event color palette (colors.get event entries). Unlike calendar colors,
+ // these IDs are shared across calendars. No extra OAuth scope or request is needed.
+const EVENT_COLORS = ['#a4bdfc', '#7ae7bf', '#dbadff', '#ff887c', '#fbd75b', '#ffb878', '#46d6db', '#e1e1e1', '#5484ed', '#51b749', '#dc2127'];
+
 function toNormalized(item: any, calendarDefaults: number[] | null = null): NormalizedEvent {
+  const providerColor = typeof item.colorId === 'string' && /^(?:[1-9]|10|11)$/.test(item.colorId)
+    ? EVENT_COLORS[Number(item.colorId) - 1] : undefined;
   const allDay = !!item.start?.date;
   return {
     externalId: item.id,
@@ -161,6 +167,7 @@ function toNormalized(item: any, calendarDefaults: number[] | null = null): Norm
     reminders: reminderMinutes(item, calendarDefaults),
     // Google leaves transparency out for the default, 'opaque' (busy).
     busy: item.transparency !== 'transparent',
+    ...(providerColor ? { providerColor } : {}),
   };
 }
 

@@ -19,6 +19,8 @@ export type NormalizedEvent = {
   // Free/busy ("Show as"). false = free (Google transparency 'transparent', Outlook showAs 'free',
   // ICS TRANSP:TRANSPARENT); true or undefined = busy, the default everywhere.
   busy?: boolean;
+  // Explicit provider event color, not the calendar default. Absent means use Kinwall colors.
+  providerColor?: string;
   // STATUS:CANCELLED, only when expandICS was asked to keep those (Outings' community calendars).
   cancelled?: boolean;
 };

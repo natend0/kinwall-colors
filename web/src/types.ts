@@ -372,6 +372,7 @@ export interface CalendarEntry {
   categoryId: string | null // default category for events with no override/keyword match
   writable: boolean
   enabled: boolean
+  preserveGoogleEventColors?: boolean // prefer explicit Google event colors
   displayEdit?: boolean // wall screens and kids' devices may change its events (admins always can)
   canEditEvents?: boolean // this device may change its events (server-decided; absent = yes)
   default?: boolean // new events go here unless another is picked (settings.defaultCalendarId, or the server's fallback)
@@ -394,6 +395,7 @@ export interface EventInstance {
   description: string | null
   memberIds: string[]
   color: string
+  providerColor?: string // explicit Google color, when enabled for this calendar
   rrule: string | null
   occurrenceStart: string | null
   readOnly: boolean
