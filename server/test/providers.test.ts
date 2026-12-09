@@ -498,3 +498,24 @@ test('google: imports explicit event colors, ignores unrecognized IDs, and leave
     assert.equal('colorId' in bodies[0], false);
   } finally { restore(); }
 });
+
+
+test('google: expanded label colors take precedence, with legacy and calendar defaults', async () => {
+  const base = { start: { date: '2026-02-01' }, end: { date: '2026-02-02' } };
+  const { calls, restore } = stubFetch({
+    '/users/me/calendarList/primary': () => Response.json({ backgroundColor: '#123456' }),
+    '/events?': () => Response.json({ items: [
+      { ...base, id: 'custom', eventLabelId: 'custom1', colorId: '1' },
+      { ...base, id: 'series', recurringEventId: 'parent', eventLabelId: 'custom1' },
+      { ...base, id: 'legacy', colorId: '11' },
+      { ...base, id: 'default' },
+    ] }),
+    '/calendars/primary': () => Response.json({ labelProperties: { eventLabels: [{ id: 'custom1', backgroundColor: '#ab1278' }] } }),
+  });
+  try {
+    const ctx = { env: {}, account: { id: 'a1', config: { access_token: 'tok', refresh_token: 'r', expires_at: Date.now() + 3600e3 } }, calendar: { id: 'c1', remoteId: 'primary', config: {} }, saveAccountConfig: async () => {} } as unknown as ProviderCtx;
+    const events = await googleProvider.listEvents(ctx, FROM, TO);
+    assert.deepEqual(events.map(e => e.providerColor), ['#ab1278', '#ab1278', '#dc2127', '#123456']);
+    assert.equal(new URL(calls.find(c => c.url.includes('/events?'))!.url).searchParams.get('eventLabelVersion'), '1');
+  } finally { restore(); }
+});
