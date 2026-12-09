@@ -264,22 +264,20 @@ export const provider: Provider = {
 
   async createEvent(ctx: ProviderCtx, ev: EventInput): Promise<NormalizedEvent> {
     const calId = encodeURIComponent(ctx.calendar.remoteId ?? '');
-    const palette = await labelPalette(ctx, calId);
-    const item = await api(ctx, `/calendars/${calId}/events${palette !== null ? '?eventLabelVersion=1' : ''}`, {
+    const item = await api(ctx, `/calendars/${calId}/events`, {
       method: 'POST',
       body: JSON.stringify(fromInput(ev)),
     });
-    return toNormalized(item, null, palette);
+    return toNormalized(item);
   },
 
   async updateEvent(ctx: ProviderCtx, externalId: string, ev: Partial<EventInput>): Promise<NormalizedEvent> {
     const calId = encodeURIComponent(ctx.calendar.remoteId ?? '');
-    const palette = await labelPalette(ctx, calId);
-    const item = await api(ctx, `/calendars/${calId}/events/${encodeURIComponent(externalId)}${palette !== null ? '?eventLabelVersion=1' : ''}`, {
+    const item = await api(ctx, `/calendars/${calId}/events/${encodeURIComponent(externalId)}`, {
       method: 'PATCH',
       body: JSON.stringify(fromInput(ev)),
     });
-    return toNormalized(item, null, palette);
+    return toNormalized(item);
   },
 
   async deleteEvent(ctx: ProviderCtx, externalId: string): Promise<void> {
